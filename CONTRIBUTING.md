@@ -56,6 +56,9 @@ If you add or change a table, column, or index:
   stay within Makers' 10,000-character limit per SQL call; split the migration
   if the generator reports that the limit is exceeded.
 - Decide whether the data should be included in instance backup.
+- Give every table a primary key. KV mode (`src/makers/kv-database.ts`) builds its
+  schema from `src/services/storage-schema.ts` and stores rows by primary key.
+  Run `npm run test:kv-storage` and `npm run test:kv-makers`.
 
 ### Backup And Restore
 

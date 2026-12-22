@@ -11,13 +11,13 @@
   <a href="./LICENSE">LGPL-3.0</a>
 </p>
 
-**eowarden** brings [NodeWarden](https://github.com/shuaiplus/nodewarden) to EdgeOne Makers. Use the included web vault or connect a Bitwarden client to your own HTTPS domain. Cloud Functions handle the API, PostgreSQL stores vault records, and Blob stores encrypted files.
+**eowarden** brings [NodeWarden](https://github.com/shuaiplus/nodewarden) to EdgeOne Makers. Use the included web vault or connect a Bitwarden client to your own HTTPS domain. Cloud Functions handle the API, PostgreSQL or [KV](#use-makers-kv-instead-of-postgresql) stores vault records, and Blob stores encrypted files.
 
 ## Where your data lives
 
 | Data | Storage |
 | --- | --- |
-| Accounts, encrypted vault items and folders | Makers PostgreSQL |
+| Accounts, encrypted vault items and folders | Makers PostgreSQL, or Makers KV with `NW_STORAGE=kv` |
 | Encrypted text Sends, file metadata, access limits and expiry dates | PostgreSQL, `sends` table |
 | Attachments and encrypted Send files | Project Blob store `nodewarden-files` |
 
@@ -72,6 +72,34 @@ This is the only manual database statement. If you prefer to initialize the data
 After the deployment and key setup above, open `/api/config` on your public domain and check that `environment.vault` matches the origin in your browser. Register the first account with `FIRST_ADMIN_INVITE_CODE`. That account becomes the administrator.
 
 In a Bitwarden client, select **Self-hosted** and enter the same origin as the server URL. If registration returns `Forbidden origin` after a domain change, update `NODEWARDEN_PUBLIC_ORIGIN` and redeploy.
+
+## Use Makers KV instead of PostgreSQL
+
+eowarden can keep vault records in Makers KV instead of PostgreSQL. Set `NW_STORAGE=kv` to choose KV. Without it, or with `NW_STORAGE=postgres`, eowarden uses PostgreSQL exactly as described above. Attachments and Send files stay in Blob in both modes.
+
+Makers KV can only be read from Edge Functions, while the eowarden API runs in Cloud Functions. The Edge Function [edge-functions/eowarden-kv.js](./edge-functions/eowarden-kv.js) serves `/eowarden-kv` and reads and writes KV for the API. Every request to it is signed with `NW_KV_SECRET`. On each API request, the Cloud Function loads the tables it needs into an in-memory SQLite database, runs the same SQL as the other storage modes, and sends only the changed rows back to KV.
+
+1. In your Makers workspace, open **Storage → KV**, request access if prompted, and create a namespace.
+2. Bind the namespace to your eowarden project and set the **variable name** to `NW_KV`.
+3. Add these production variables. You don't need the PostgreSQL binding, `NW_PG_*` or `NW_DATABASE_SIGNING_KEY` in KV mode.
+
+| Variable | Value |
+| --- | --- |
+| `NW_STORAGE` | `kv` |
+| `NW_KV_SECRET` | A random secret of at least 32 characters, shared by the Cloud Functions and the KV Edge Function |
+| `JWT_SECRET` | A random signing secret of at least 32 characters |
+| `FIRST_ADMIN_INVITE_CODE` | A separate random invite code for the first administrator |
+| `NODEWARDEN_PUBLIC_ORIGIN` | The public origin, such as `https://vault.example.com`. The API calls `<origin>/eowarden-kv` |
+| `NW_KV_BRIDGE_URL` | Optional. A full URL for the KV Edge Function if it is not served at `<origin>/eowarden-kv` |
+
+4. Deploy, then register the first account as described in step 3 above.
+
+Each table is stored as one KV value named `eowarden_t_<table>`. Keep these limits in mind:
+
+- Makers KV is eventually consistent. Edge nodes other than the one that wrote a value can serve the old value for up to 60 seconds. KV mode suits a personal vault or a small group. Use PostgreSQL when many people share the vault or edit it at the same time.
+- Writes are merged row by row. If two requests change the same row at nearly the same moment, the later write wins.
+- A single table can hold up to 25 MB, the Makers KV value limit.
+- Switching between PostgreSQL and KV doesn't move existing data. The new mode starts with an empty vault.
 
 ## Build locally
 

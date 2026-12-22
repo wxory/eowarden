@@ -1,7 +1,9 @@
 import { handleRequest } from '../router';
 import type { Env } from '../types';
 import { applyCors, errorResponse, unsupportedResponse } from '../utils/response';
+import { connectKvDatabase, createKvBridgeStore, kvBridgeUrl } from './kv-database';
 import { connectMakersDatabase } from './postgres';
+import { loadSqlJs } from './sqljs';
 
 interface MakersContext {
   request: Request;
@@ -10,6 +12,23 @@ interface MakersContext {
 }
 
 const MAX_FUNCTION_RESPONSE_BYTES = 6_000_000;
+
+// NW_STORAGE selects the vault database: "postgres" (default) or "kv".
+export function storageMode(vars: Record<string, string | undefined>): 'postgres' | 'kv' {
+  return vars.NW_STORAGE?.trim().toLowerCase() === 'kv' ? 'kv' : 'postgres';
+}
+
+function connectConfiguredDatabase(vars: Record<string, string | undefined>): D1Database | null {
+  const { JWT_SECRET, FIRST_ADMIN_INVITE_CODE, NW_PG_URL, NW_PG_SECRET_KEY, NW_DATABASE_SIGNING_KEY, NW_KV_SECRET } = vars;
+  if (!JWT_SECRET || !FIRST_ADMIN_INVITE_CODE) return null;
+  if (storageMode(vars) === 'kv') {
+    const bridgeUrl = kvBridgeUrl(vars);
+    if (!NW_KV_SECRET || NW_KV_SECRET.length < 32 || !bridgeUrl) return null;
+    return connectKvDatabase(createKvBridgeStore(bridgeUrl, NW_KV_SECRET), loadSqlJs);
+  }
+  if (!NW_PG_URL || !NW_PG_SECRET_KEY || !NW_DATABASE_SIGNING_KEY) return null;
+  return connectMakersDatabase(NW_PG_URL, NW_PG_SECRET_KEY, NW_DATABASE_SIGNING_KEY);
+}
 
 export async function handleMakersRequest(
   { request, env: vars, clientIp }: MakersContext,
@@ -32,11 +51,11 @@ export async function handleMakersRequest(
   }
   if (clientIp) request.headers.set('CF-Connecting-IP', clientIp);
 
-  const { JWT_SECRET, FIRST_ADMIN_INVITE_CODE, NW_PG_URL, NW_PG_SECRET_KEY, NW_DATABASE_SIGNING_KEY } = vars;
-  const configured = JWT_SECRET && FIRST_ADMIN_INVITE_CODE && NW_PG_URL && NW_PG_SECRET_KEY && NW_DATABASE_SIGNING_KEY;
+  const db = connectConfiguredDatabase(vars);
+  const configured = db !== null;
   const env = {
     ...vars,
-    ...(configured ? { DB: connectMakersDatabase(NW_PG_URL, NW_PG_SECRET_KEY, NW_DATABASE_SIGNING_KEY) } : {}),
+    ...(db ? { DB: db } : {}),
     ATTACHMENTS_BLOB: getAttachmentStore,
   } as Env;
 

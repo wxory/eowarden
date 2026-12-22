@@ -31,6 +31,8 @@
     "test:webauthn-connector": "node --test scripts/webauthn-connector.test.mjs && tsx --test scripts/webauthn-connector-headers.test.ts",
     "test:webauthn-connectors": "node --test scripts/webauthn-mobile-connector.test.mjs scripts/webauthn-connector.test.mjs && tsx --test scripts/webauthn-connector-headers.test.ts",
     "test:makers-migrations": "node scripts/makers-migrations.test.mjs",
+    "test:kv-storage": "tsx --import ./scripts/offline-workers-loader.mjs --test scripts/kv-storage.test.ts",
+    "test:kv-makers": "npm run build:makers && node --test scripts/kv-makers-e2e.test.mjs",
     "deploy": "wrangler deploy",
     "deploy:kv": "node scripts/ensure-kv.cjs && wrangler deploy -c wrangler.kv.toml",
     "deploy:demo": "npm run build:demo && wrangler pages deploy dist --project-name nw-demo"
@@ -95,6 +97,7 @@
     "lucide-preact": "^1.91.0",
     "preact": "^10.29.3",
     "qrcode-generator": "^2.0.4",
+    "sql.js": "^1.17.0",
     "wouter": "^3.13.0"
   }
 }
